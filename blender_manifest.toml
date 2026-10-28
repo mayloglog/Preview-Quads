@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 id = "Preview_Quads"
 name = "Preview Quads"
-version = "1.0.0"
+version = "1.0.1"
 tagline = "Non-destructive triangulated-to-quad live preview tool"
 maintainer = "maylog"
 type = "add-on"

@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Preview Quads",
     "author": "maylog",
-    "version": (1, 0, 0),
+    "version": (1, 0, 1),
     "blender": (5, 0, 0),
     "location": "View3D > Sidebar > Preview Quads",
     "description": "Non-destructive triangulated-to-quad live preview tool",
@@ -16,6 +16,8 @@ from bpy.app.translations import pgettext_iface as iface_
 
 # --- Global state ---
 _translations_dict = None
+
+EVAL_SUFFIX = "_PreviewQuads_Eval"
 
 
 # --- i18n ---
@@ -36,27 +38,106 @@ def _get_translations_dict():
     return _translations_dict
 
 
+# --- Helpers: source mesh resolution ---
+def _is_eval_mesh(mesh):
+    """True if the given mesh is a preview (eval) mesh produced by this add-on."""
+    if mesh is None:
+        return False
+    name = mesh.name
+    return name.endswith(EVAL_SUFFIX) or EVAL_SUFFIX in name
+
+
+def _get_eval_mesh_name(obj, source_mesh):
+    """
+    Build a stable-but-object-specific eval mesh name so that two objects
+    sharing the same source mesh (Linked Duplicate) do not fight over the
+    same preview mesh.
+    """
+    return f"{source_mesh.name}{EVAL_SUFFIX}_{id(obj):x}"
+
+
+def _resolve_source_mesh(obj):
+    """
+    Return the mesh that should be treated as the *source* mesh for this object,
+    re-binding obj['source_mesh_name'] when it is stale.
+
+    Rules:
+      - If obj.data is an eval mesh, we are in preview state: keep stored name,
+        just return the stored source mesh (if it still exists).
+      - Otherwise obj.data is the real mesh. The stored name MUST equal
+        obj.data.name; if it doesn't (duplicated object, manual mesh swap,
+        append, etc.), re-bind to obj.data.name.
+
+    Returns the source Mesh or None if it cannot be resolved.
+    """
+    if not obj or obj.type != 'MESH':
+        return None
+
+    current_mesh = obj.data
+    if current_mesh is None:
+        return None
+
+    stored_name = obj.get("source_mesh_name")
+    in_preview = _is_eval_mesh(current_mesh)
+
+    if in_preview:
+        # Preview state: trust the stored name, but verify the mesh exists.
+        if not stored_name:
+            # Corrupted state (eval mesh but no source recorded). Best effort:
+            # treat the object's *current* mesh as source so the user isn't stuck.
+            obj["source_mesh_name"] = current_mesh.name
+            return current_mesh
+        src = bpy.data.meshes.get(stored_name)
+        if src is None:
+            # Source mesh gone: re-bind to current so preview can at least rebuild.
+            obj["source_mesh_name"] = current_mesh.name
+            return current_mesh
+        return src
+
+    # Not preview state: obj.data is the real mesh.
+    if not stored_name or stored_name != current_mesh.name:
+        # Stale binding (duplicated object / mesh swapped / appended).
+        obj["source_mesh_name"] = current_mesh.name
+        return current_mesh
+
+    # Binding matches; still verify the mesh exists.
+    src = bpy.data.meshes.get(stored_name)
+    if src is None:
+        obj["source_mesh_name"] = current_mesh.name
+        return current_mesh
+    return src
+
+
+def _cleanup_legacy_eval_meshes(source_mesh):
+    """
+    Remove old-format eval meshes for a source mesh (name == source + EVAL_SUFFIX),
+    left over from previous plugin versions. Harmless if none exist.
+    """
+    legacy_name = f"{source_mesh.name}{EVAL_SUFFIX}"
+    legacy = bpy.data.meshes.get(legacy_name)
+    if legacy is not None and legacy.users == 0:
+        try:
+            bpy.data.meshes.remove(legacy)
+        except Exception:
+            pass
+
+
 # --- Core update and conversion logic ---
 def update_tris_to_quads_for_object(obj):
     if not obj or obj.type != 'MESH':
         return
 
-    # 1. Record the source mesh name once
-    if "source_mesh_name" not in obj:
-        obj["source_mesh_name"] = obj.data.name
-
-    source_mesh_name = obj["source_mesh_name"]
-    if source_mesh_name not in bpy.data.meshes:
+    source_mesh = _resolve_source_mesh(obj)
+    if source_mesh is None:
         return
-    source_mesh = bpy.data.meshes[source_mesh_name]
 
-    # 2. If preview is disabled, switch back to the source mesh
+    # If preview is disabled, switch back to the source mesh
     if not obj.t2q_enable:
         if obj.data != source_mesh:
             obj.data = source_mesh
         return
 
-    # 3. Read panel parameters
+    # Read panel parameters
     angle_limit = obj.t2q_angle_limit
     shape_limit = obj.t2q_shape_limit
     cmp_uvs = obj.t2q_cmp_uvs
@@ -65,24 +146,28 @@ def update_tris_to_quads_for_object(obj):
     cmp_sharp = obj.t2q_cmp_sharp
     cmp_materials = obj.t2q_cmp_materials
 
-    # 4. Build BMesh from the latest source mesh and convert
+    # Build BMesh from the latest source mesh and convert
     bm = bmesh.new()
-    bm.from_mesh(source_mesh)
+    try:
+        bm.from_mesh(source_mesh)
+        bmesh.ops.join_triangles(
+            bm,
+            faces=bm.faces,
+            cmp_seam=cmp_seam,
+            cmp_sharp=cmp_sharp,
+            cmp_uvs=cmp_uvs,
+            cmp_vcols=cmp_vcols,
+            cmp_materials=cmp_materials,
+            angle_shape_threshold=shape_limit,
+            angle_face_threshold=angle_limit,
+        )
+    except Exception as e:
+        bm.free()
+        print(f"[PreviewQuads] preview failed on '{obj.name}': {e}")
+        return
 
-    bmesh.ops.join_triangles(
-        bm,
-        faces=bm.faces,
-        cmp_seam=cmp_seam,
-        cmp_sharp=cmp_sharp,
-        cmp_uvs=cmp_uvs,
-        cmp_vcols=cmp_vcols,
-        cmp_materials=cmp_materials,
-        angle_shape_threshold=shape_limit,
-        angle_face_threshold=angle_limit,
-    )
-
-    # 5. Prepare or update the preview mesh
-    eval_mesh_name = f"{source_mesh.name}_PreviewQuads_Eval"
+    # Prepare or update the preview mesh
+    eval_mesh_name = _get_eval_mesh_name(obj, source_mesh)
     eval_mesh = bpy.data.meshes.get(eval_mesh_name)
     if not eval_mesh:
         eval_mesh = bpy.data.meshes.new(eval_mesh_name)
@@ -104,10 +189,7 @@ def apply_quads_to_source(obj):
     if obj.mode != 'OBJECT':
         return False
 
-    source_mesh_name = obj.get("source_mesh_name")
-    if not source_mesh_name:
-        return False
-    source_mesh = bpy.data.meshes.get(source_mesh_name)
+    source_mesh = _resolve_source_mesh(obj)
     if source_mesh is None:
         return False
 
@@ -144,13 +226,16 @@ def apply_quads_to_source(obj):
     bm.free()
     source_mesh.update()
 
-    # Remove the preview mesh if it exists
-    eval_mesh_name = f"{source_mesh.name}_PreviewQuads_Eval"
+    # Remove this object's eval mesh if it exists
+    eval_mesh_name = _get_eval_mesh_name(obj, source_mesh)
     eval_mesh = bpy.data.meshes.get(eval_mesh_name)
     if eval_mesh is not None:
         if obj.data == eval_mesh:
             obj.data = source_mesh
         bpy.data.meshes.remove(eval_mesh)
+
+    # Clean up any legacy-format eval mesh left from older versions
+    _cleanup_legacy_eval_meshes(source_mesh)
 
     if obj.data != source_mesh:
         obj.data = source_mesh
@@ -202,6 +287,8 @@ class VIEW3D_PT_PreviewQuadsPanel(bpy.types.Panel):
 
             box.prop(obj, "t2q_angle_limit", text="Max Face Angle")
             box.prop(obj, "t2q_shape_limit", text="Max Shape Angle")
+            # NOTE: t2q_face_weight is currently not consumed by
+            # bmesh.ops.join_triangles; kept for forward compatibility.
             box.prop(obj, "t2q_face_weight", text="Topology Influence")
 
             box.separator()
