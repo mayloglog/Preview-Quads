@@ -1,3 +1,9 @@
+English | [简体中文](README_zh-CN.md)
+
+![Tris to Quads node in Geometry Nodes](image/image1.png)
+
+![Tris to Quads node in Chinese UI](image/image2.png)
+
 **Preview Quads** is a non-destructive, real-time triangulated-to-quad preview tool. It lets you see how a triangulated mesh will look after conversion to quads without modifying the original mesh, and apply the result with a single click once you are satisfied.
 
 In my own workflow, it serves as a pre-conversion step to manually clean up edges that Blender's built-in **Tris to Quads** algorithm handles incorrectly before performing the actual quad conversion.
@@ -37,10 +43,19 @@ Add **Tris to Quads** from `Add > Mesh > Operations` in the Geometry Nodes edito
   
 - **Teaching and demonstration**: Visually compare the topological differences between triangulated and quad meshes.
 
-## Known Limitations:
+## Known Limitations
+
+### Sidebar (N-panel) mode
 
 - You cannot toggle the preview while in Edit Mode.
-  
 - Edits made to the preview object cannot be transferred back to the original object.
-  
 - If you have a better approach to handle these limitations, feel free to submit a change to me on GitHub.
+
+### Geometry Nodes mode
+
+- The result is a baked cache and is not re-evaluated every frame. After the upstream geometry or parameters change, you must click **Bake / Update Quads** on the node to re-bake.
+- The **Enable** toggle itself is live, but only the toggle is live; the cached result does not update automatically.
+- The node only processes mesh geometry. Non-mesh content in the input such as curves, instances, and volumes is neither converted nor preserved in the baked output.
+- If the same node group is used by multiple objects or modifiers, baking uses the object found from the current context; make sure to bake on the correct object.
+- The baked result depends on a hidden cache object created by the add-on. When opening the file in Blender without this add-on installed, the node will appear undefined and the cached result may be unavailable.
+- The limitations of Blender's native operator still apply: for example, when UV, color, seam, sharp, or material comparison is enabled, some triangles may not be merged; an odd number of triangles may also leave unmerged triangles.
