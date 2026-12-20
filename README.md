@@ -2,6 +2,8 @@
 
 In my own workflow, it serves as a pre-conversion step to manually clean up edges that Blender's built-in **Tris to Quads** algorithm handles incorrectly before performing the actual quad conversion.
 
+Besides the sidebar panel, the add-on also provides a **Tris to Quads** node in the Geometry Nodes editor. It brings the same native conversion into a node-based, modifier-style workflow: feed in a Mesh, click **Bake / Update Quads** on the node, and the quadded result flows downstream. The node exposes only a Mesh input and a Mesh output, with all parameters editable on the node body. This makes it easy to combine quad conversion with other geometry nodes or reuse it across objects through the modifier stack.
+
 ## Features
 
 - **Non-destructive**: The original triangulated mesh is fully preserved. Toggle the preview on and off at any time, and revert instantly.
