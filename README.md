@@ -12,6 +12,18 @@ In my own workflow, it serves as a pre-conversion step to manually clean up edge
   
 - **Full parameter control**: Supports face angle threshold, shape angle threshold, and consistency comparison for UVs, color attributes, seams, sharp edges, and materials.
   
+- **Geometry Nodes integration**: A new **Tris to Quads** node is available in the Geometry Nodes editor. It uses Blender's native tris-to-quads algorithm. The node has only a Mesh input and a Mesh output; all parameters are editable directly on the node body. Click **Bake / Update Quads** on the node whenever the upstream geometry or parameters change.
+
+## Geometry Nodes node
+
+Add **Tris to Quads** from `Add > Mesh > Operations` in the Geometry Nodes editor.
+
+- The node takes a Mesh input and outputs Mesh. All other controls live on the node body, not as sockets.
+- **Enable** off passes the original geometry through; on outputs the baked quad result.
+- Adjustable properties on the node: **Max Face Angle**, **Max Shape Angle**, **Topology Influence**, and comparison toggles for UVs, color attributes, seams, sharp edges, and materials.
+- Click **Bake / Update Quads** on the node to recompute the result with Blender's native algorithm. The bake button reads the geometry upstream of the current Geometry Nodes modifier, runs the native conversion, and stores the result in an internal cache object.
+- Before the first bake the cache is empty, so the node passes the input geometry through and the object stays visible. Click **Bake / Update Quads** once to fill the cache.
+- The result is cache-based rather than re-evaluated every frame, but the Enable toggle is live. To switch it on and off like a modifier, disable the Geometry Nodes modifier itself.
 
 ## Use Cases
 

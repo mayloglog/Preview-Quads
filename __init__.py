@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Preview Quads",
     "author": "maylog",
-    "version": (1, 0, 1),
+    "version": (1, 1, 0),
     "blender": (5, 0, 0),
     "location": "View3D > Sidebar > Preview Quads",
     "description": "Non-destructive triangulated-to-quad live preview tool",
@@ -13,9 +13,12 @@ import bmesh
 
 from bpy.app.translations import pgettext_iface as iface_
 
+from .nodes import menu_draw, node_classes
+
 
 # --- Global state ---
 _translations_dict = None
+_registered_menus = []
 
 EVAL_SUFFIX = "_PreviewQuads_Eval"
 
@@ -285,18 +288,18 @@ class VIEW3D_PT_PreviewQuadsPanel(bpy.types.Panel):
             box = layout.box()
             box.label(text=iface_("Triangles to Quads"), icon='PREFERENCES')
 
-            box.prop(obj, "t2q_angle_limit", text="Max Face Angle")
-            box.prop(obj, "t2q_shape_limit", text="Max Shape Angle")
+            box.prop(obj, "t2q_angle_limit", text=iface_("Max Face Angle"))
+            box.prop(obj, "t2q_shape_limit", text=iface_("Max Shape Angle"))
             # NOTE: t2q_face_weight is currently not consumed by
             # bmesh.ops.join_triangles; kept for forward compatibility.
-            box.prop(obj, "t2q_face_weight", text="Topology Influence")
+            box.prop(obj, "t2q_face_weight", text=iface_("Topology Influence"))
 
             box.separator()
-            box.prop(obj, "t2q_cmp_uvs", text="Compare UVs")
-            box.prop(obj, "t2q_cmp_vcols", text="Compare Color Attributes")
-            box.prop(obj, "t2q_cmp_seam", text="Compare Seam")
-            box.prop(obj, "t2q_cmp_sharp", text="Compare Sharp")
-            box.prop(obj, "t2q_cmp_materials", text="Compare Materials")
+            box.prop(obj, "t2q_cmp_uvs", text=iface_("Compare UVs"))
+            box.prop(obj, "t2q_cmp_vcols", text=iface_("Compare Color Attributes"))
+            box.prop(obj, "t2q_cmp_seam", text=iface_("Compare Seam"))
+            box.prop(obj, "t2q_cmp_sharp", text=iface_("Compare Sharp"))
+            box.prop(obj, "t2q_cmp_materials", text=iface_("Compare Materials"))
 
         layout.separator()
         col = layout.column()
@@ -324,12 +327,12 @@ class OBJECT_OT_T2QApplyQuads(bpy.types.Operator):
     def execute(self, context):
         obj = context.scene.t2q_target_object
         if obj is None:
-            self.report({'ERROR'}, "No target object")
+            self.report({'ERROR'}, iface_("No target object"))
             return {'CANCELLED'}
 
         ok = apply_quads_to_source(obj)
         if not ok:
-            self.report({'ERROR'}, "Failed to apply quads")
+            self.report({'ERROR'}, iface_("Failed to apply quads"))
             return {'CANCELLED'}
 
         self.report({'INFO'}, iface_("Applied quads to '%s'") % obj.name)
@@ -347,37 +350,50 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
 
+    for cls in node_classes:
+        bpy.utils.register_class(cls)
+
+    # Place the node under Mesh > Operations in the Geometry Nodes add menu.
+    for menu_name in (
+        "NODE_MT_geometry_node_GEO_MESH_OPERATIONS",
+        "NODE_MT_gn_mesh_operations_base",
+    ):
+        menu_cls = getattr(bpy.types, menu_name, None)
+        if menu_cls is not None and hasattr(menu_cls, "append"):
+            menu_cls.append(menu_draw)
+            _registered_menus.append(menu_cls)
+
     bpy.types.Scene.t2q_target_object = bpy.props.PointerProperty(
         type=bpy.types.Object,
-        name="Target Object",
-        description="Select a mesh object to preview as quads",
+        name=iface_("Target Object"),
+        description=iface_("Select a mesh object to preview as quads"),
     )
 
     bpy.types.Object.t2q_enable = bpy.props.BoolProperty(
-        name="Enable Preview", default=False, update=on_setting_update
+        name=iface_("Enable Preview"), default=False, update=on_setting_update
     )
     bpy.types.Object.t2q_angle_limit = bpy.props.FloatProperty(
-        name="Max Angle", default=3.1415927, min=0.0, max=3.1415927,
+        name=iface_("Max Angle"), default=3.1415927, min=0.0, max=3.1415927,
         subtype='ANGLE', update=on_setting_update,
     )
     bpy.types.Object.t2q_shape_limit = bpy.props.FloatProperty(
-        name="Max Shape Angle", default=3.1415927, min=0.0, max=3.1415927,
+        name=iface_("Max Shape Angle"), default=3.1415927, min=0.0, max=3.1415927,
         subtype='ANGLE', update=on_setting_update,
     )
     bpy.types.Object.t2q_face_weight = bpy.props.FloatProperty(
-        name="Face Weight", default=1.1, min=0, max=2,
+        name=iface_("Face Weight"), default=1.1, min=0, max=2,
         update=on_setting_update,
     )
     bpy.types.Object.t2q_cmp_uvs = bpy.props.BoolProperty(
-        name="Compare UVs", default=False, update=on_setting_update)
+        name=iface_("Compare UVs"), default=False, update=on_setting_update)
     bpy.types.Object.t2q_cmp_vcols = bpy.props.BoolProperty(
-        name="Compare VCols", default=False, update=on_setting_update)
+        name=iface_("Compare VCols"), default=False, update=on_setting_update)
     bpy.types.Object.t2q_cmp_seam = bpy.props.BoolProperty(
-        name="Compare Seam", default=False, update=on_setting_update)
+        name=iface_("Compare Seam"), default=False, update=on_setting_update)
     bpy.types.Object.t2q_cmp_sharp = bpy.props.BoolProperty(
-        name="Compare Sharp", default=False, update=on_setting_update)
+        name=iface_("Compare Sharp"), default=False, update=on_setting_update)
     bpy.types.Object.t2q_cmp_materials = bpy.props.BoolProperty(
-        name="Compare Materials", default=False, update=on_setting_update)
+        name=iface_("Compare Materials"), default=False, update=on_setting_update)
 
     try:
         bpy.app.translations.register(__name__, _get_translations_dict())
@@ -390,6 +406,12 @@ def unregister():
         bpy.app.translations.unregister(__name__)
     except Exception:
         pass
+
+    for menu_cls in _registered_menus:
+        menu_cls.remove(menu_draw)
+    _registered_menus.clear()
+    for cls in reversed(node_classes):
+        bpy.utils.unregister_class(cls)
 
     del bpy.types.Scene.t2q_target_object
     del bpy.types.Object.t2q_enable
