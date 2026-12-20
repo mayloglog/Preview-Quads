@@ -3,7 +3,7 @@ import math
 import bmesh
 import bpy
 from bpy.app.translations import pgettext_iface as iface_
-from bpy.props import BoolProperty, FloatProperty, StringProperty
+from bpy.props import BoolProperty, FloatProperty
 
 from .utils import GeometryNode
 
@@ -62,7 +62,7 @@ class NODE_OT_PreviewQuadsBake(bpy.types.Operator):
         if node is None:
             tree = getattr(context.space_data, "edit_tree", None)
             node = tree.nodes.active if tree else None
-        if node is None or not hasattr(node, "bake_object_name"):
+        if node is None or not hasattr(node, "enable"):
             self.report({"ERROR"}, iface_("Select a Tris to Quads node first"))
             return {"CANCELLED"}
 
@@ -72,6 +72,16 @@ class NODE_OT_PreviewQuadsBake(bpy.types.Operator):
         if obj is None:
             self.report({"ERROR"}, iface_("Could not find the object using this node group"))
             return {"CANCELLED"}
+
+        # Each object gets its own dedicated cache object, so several objects
+        # sharing the same node group never overwrite one another's result.
+        cache_name = "PreviewQuads_Bake_" + obj.name
+        bake_obj = bpy.data.objects.get(cache_name)
+        if bake_obj is None:
+            mesh = bpy.data.meshes.new(cache_name + "_Mesh")
+            bake_obj = bpy.data.objects.new(cache_name, mesh)
+            bake_obj.hide_viewport = True
+            bake_obj.hide_render = True
 
         was_visible = mod.show_viewport if mod else None
         work = None
@@ -118,14 +128,19 @@ class NODE_OT_PreviewQuadsBake(bpy.types.Operator):
         finally:
             bm.free()
 
-        bake_obj = bpy.data.objects.get(node.bake_object_name)
-        if bake_obj is None:
-            self.report({"ERROR"}, iface_("Bake cache object not found, please recreate the node"))
-            return {"CANCELLED"}
         old_mesh = bake_obj.data
         bake_obj.data = work
         if old_mesh is not None and old_mesh.users == 0:
             bpy.data.meshes.remove(old_mesh)
+
+        # Bind this per-object cache to this object's modifier instance. Because
+        # the value lives on the modifier (not on the shared node group), other
+        # objects sharing the node group keep pointing at their own caches.
+        if mod is not None:
+            socket_id = GeometryNodePreviewQuads.ensure_top_socket(node)
+            bpy.context.view_layer.update()
+            if socket_id is not None:
+                getattr(mod.properties.inputs, socket_id).value = bake_obj
 
         tri_after = sum(1 for poly in work.polygons if len(poly.vertices) == 3)
         self.report(
@@ -141,7 +156,6 @@ class GeometryNodePreviewQuads(GeometryNode):
     bl_description = "Toggleable geometry node using Blender's native tris-to-quads algorithm"
     bl_icon = "MESH_DATA"
 
-    bake_object_name: StringProperty(default="")
     enable: BoolProperty(default=True, update=_enable_update)
     face_angle: FloatProperty(default=DEFAULT_FACE_ANGLE, min=0.0, max=math.pi, subtype="ANGLE")
     shape_angle: FloatProperty(default=DEFAULT_SHAPE_ANGLE, min=0.0, max=math.pi, subtype="ANGLE")
@@ -154,21 +168,54 @@ class GeometryNodePreviewQuads(GeometryNode):
 
     def init(self, context):
         self.getNodetree(self.name + "_preview_quads")
-        self._ensure_bake_object()
         _sync_enable(self)
+        # The cache port is internal plumbing; hide it from the node face so
+        # the node still shows only a Mesh input and a Mesh output.
+        port = self.inputs.get("PQ Cache")
+        if port is not None:
+            port.hide = True
 
-    def _ensure_bake_object(self):
-        name = "PreviewQuads_Bake_" + self.name
-        obj = bpy.data.objects.get(name)
-        if obj is None:
-            mesh = bpy.data.meshes.new(name + "_Mesh")
-            obj = bpy.data.objects.new(name, mesh)
-            obj.hide_viewport = True
-            obj.hide_render = True
-        self.bake_object_name = obj.name
-        info = self.node_tree.nodes.get("PQ Object Info")
-        if info is not None:
-            info.inputs["Object"].default_value = obj
+    CACHE_SOCKET_NAME = "PQ Cache"
+
+    @classmethod
+    def _top_socket_id(cls, node_tree):
+        """Return the interface identifier of the cache input on a tree."""
+        if node_tree is None:
+            return None
+        for item in node_tree.interface.items_tree:
+            if (item.item_type == "SOCKET" and item.in_out == "INPUT"
+                    and item.name == cls.CACHE_SOCKET_NAME):
+                return item.identifier
+        return None
+
+    @classmethod
+    def ensure_top_socket(cls, node):
+        """Ensure the top-level group exposes a hidden per-object cache input
+        wired to this node, and return its interface identifier."""
+        top = node.id_data
+        if top is None:
+            return None
+        sock_id = cls._top_socket_id(top)
+        if sock_id is None:
+            sc = top.interface.new_socket(
+                name=cls.CACHE_SOCKET_NAME, in_out="INPUT",
+                socket_type="NodeSocketObject",
+            )
+            sc.hide_in_modifier = True
+            sock_id = sc.identifier
+        port = node.inputs.get(cls.CACHE_SOCKET_NAME)
+        if port is not None and not port.is_linked:
+            group_input = None
+            for nd in top.nodes:
+                if nd.bl_idname == "NodeGroupInput":
+                    group_input = nd
+                    break
+            if group_input is None:
+                group_input = top.nodes.new("NodeGroupInput")
+            out = group_input.outputs.get(cls.CACHE_SOCKET_NAME)
+            if out is not None:
+                top.links.new(out, port)
+        return sock_id
 
     def _sock(self, name, in_out, socket_type, default=None, minimum=None, maximum=None, subtype=None):
         sock = self.node_tree.interface.new_socket(
@@ -192,6 +239,9 @@ class GeometryNodePreviewQuads(GeometryNode):
         node_tree.description = "Native tris-to-quads, toggleable"
 
         self._sock("Mesh", "INPUT", "NodeSocketGeometry")
+        cache_sock = self._sock("PQ Cache", "INPUT", "NodeSocketObject")
+        cache_sock.hide_value = True
+        cache_sock.hide_in_modifier = True
         self._sock("Mesh", "OUTPUT", "NodeSocketGeometry")
 
         group_input = node_tree.nodes.new("NodeGroupInput")
@@ -230,6 +280,7 @@ class GeometryNodePreviewQuads(GeometryNode):
         switch.location = (440, 0)
         switch.inputs["Switch"].default_value = True
 
+        node_tree.links.new(group_input.outputs["PQ Cache"], info.inputs["Object"])
         node_tree.links.new(info.outputs["Geometry"], domain_size.inputs["Geometry"])
         node_tree.links.new(domain_size.outputs["Point Count"], cache_ok.inputs["A"])
         node_tree.links.new(cache_ok.outputs["Result"], cache_switch.inputs["Switch"])

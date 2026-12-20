@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Preview Quads",
     "author": "maylog",
-    "version": (1, 1, 0),
+    "version": (1, 1, 1),
     "blender": (5, 0, 0),
     "location": "View3D > Sidebar > Preview Quads",
     "description": "Non-destructive triangulated-to-quad live preview tool",

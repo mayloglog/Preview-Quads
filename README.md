@@ -56,6 +56,6 @@ Add **Tris to Quads** from `Add > Mesh > Operations` in the Geometry Nodes edito
 - The result is a baked cache and is not re-evaluated every frame. After the upstream geometry or parameters change, you must click **Bake / Update Quads** on the node to re-bake.
 - The **Enable** toggle itself is live, but only the toggle is live; the cached result does not update automatically.
 - The node only processes mesh geometry. Non-mesh content in the input such as curves, instances, and volumes is neither converted nor preserved in the baked output.
-- If the same node group is used by multiple objects or modifiers, baking uses the object found from the current context; make sure to bake on the correct object.
+- Each object gets its own bake cache, so multiple objects can share the same node group without conflicts. Bake on each object separately; unbaked objects keep showing their input geometry.
 - The baked result depends on a hidden cache object created by the add-on. When opening the file in Blender without this add-on installed, the node will appear undefined and the cached result may be unavailable.
 - The limitations of Blender's native operator still apply: for example, when UV, color, seam, sharp, or material comparison is enabled, some triangles may not be merged; an odd number of triangles may also leave unmerged triangles.
