@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Preview Quads",
     "author": "maylog",
-    "version": (1, 1, 1),
+    "version": (1, 1, 2),
     "blender": (5, 0, 0),
     "location": "View3D > Sidebar > Preview Quads",
     "description": "Non-destructive triangulated-to-quad live preview tool",
@@ -13,7 +13,7 @@ import bmesh
 
 from bpy.app.translations import pgettext_iface as iface_
 
-from .nodes import menu_draw, node_classes
+from .nodes import menu_draw, node_classes, register_auto_bake, unregister_auto_bake
 
 
 # --- Global state ---
@@ -31,6 +31,7 @@ def _get_translations_dict():
         try:
             from . import translations
             _translations_dict = translations.translations_dict
+            print(f"[PreviewQuads] translations loaded: {len(_translations_dict)} locales, domain={__name__}")
         except Exception:
             try:
                 import translations
@@ -347,6 +348,11 @@ classes = (
 
 
 def register():
+    # Register translations first so a later failure cannot leave the UI untranslated.
+    try:
+        bpy.app.translations.register(__name__, _get_translations_dict())
+    except Exception as e:
+        print(f"[PreviewQuads] translations register failed: {e}")
     for cls in classes:
         bpy.utils.register_class(cls)
 
@@ -395,13 +401,11 @@ def register():
     bpy.types.Object.t2q_cmp_materials = bpy.props.BoolProperty(
         name=iface_("Compare Materials"), default=False, update=on_setting_update)
 
-    try:
-        bpy.app.translations.register(__name__, _get_translations_dict())
-    except Exception as e:
-        print(f"[PreviewQuads] translations register failed: {e}")
+    register_auto_bake()
 
 
 def unregister():
+    unregister_auto_bake()
     try:
         bpy.app.translations.unregister(__name__)
     except Exception:

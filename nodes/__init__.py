@@ -3,6 +3,8 @@ from .ttq_node import (
     NODE_OT_PreviewQuadsBake,
     menu_draw,
     node_classes,
+    register_auto_bake,
+    unregister_auto_bake,
 )
 
 __all__ = [
@@ -10,4 +12,6 @@ __all__ = [
     "NODE_OT_PreviewQuadsBake",
     "menu_draw",
     "node_classes",
+    "register_auto_bake",
+    "unregister_auto_bake",
 ]
